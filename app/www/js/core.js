@@ -143,6 +143,17 @@ const Net = plugin("Net", {
   homeStatus: async () => ({ people: [{ key: "this-phone", name: "Anis", home: true, since: Date.now() - 7200e3, seenAt: Date.now() }, { key: "aa", name: "Roza", home: false, since: Date.now() - 1800e3, seenAt: Date.now() - 1800e3 }],
     atHome: true, netUp: true, lastSpeed: { down: 512.3, up: 41.7, ping: 12, at: Date.now() - 3600e3 },
     nest: { temp: 21.4, hum: 41, mode: "HEAT", eco: "OFF", heat: 21, scale: "CELSIUS", hvac: "HEATING", at: Date.now() }, ring: { at: Date.now() - 5400e3, kind: "ring", device: "Front door", image: null } }),
+  nestTimer: (() => {
+    const m = { mode: "OFF", eco: "OFF", hasFan: true, fanUntil: 0, timer: null, minutes: 120, fanMinutes: 60, steps: [30, 60, 120, 180, 240, 360, 480, 0], fanSteps: [15, 30, 60, 120, 240, 480, 720] };
+    return async (a) => {
+      await sleep(200);
+      if (a.op === "start") { m.timer = { mode: a.mode, at: a.minutes ? Date.now() + a.minutes * 60e3 : 0 }; m.mode = a.mode; m.minutes = a.minutes; }
+      if (a.op === "stop") { m.timer = null; m.mode = "OFF"; }
+      if (a.op === "fan") { m.fanUntil = a.minutes ? Date.now() + a.minutes * 60e3 : 0; if (a.minutes) m.fanMinutes = a.minutes; }
+      if (a.op === "minutes") { if (a.fan) m.fanMinutes = a.minutes; else m.minutes = a.minutes; }
+      return JSON.parse(JSON.stringify(m));
+    };
+  })(),
   nestQuick: async ({ dir }) => ({ temp: 21.4, hum: 41, mode: "HEAT", eco: "OFF", heat: 21 + 0.5 * (dir || 0), scale: "CELSIUS", hvac: "HEATING", at: Date.now() }),
   router: async (a) => mockRouter(a),
   qr: async () => ({ dataUrl: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/><rect x="6" y="1" width="3" height="3"/><rect x="1" y="6" width="3" height="3"/><rect x="5" y="5" width="2" height="2"/></svg>') }),

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nest fan (1x2): fan on/off, and the timer with - and + -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/nf_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/nf_fan" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/wl_round" android:orientation="vertical" android:gravity="center" android:padding="3dp">
+        <FrameLayout android:layout_width="34dp" android:layout_height="34dp">
+            <ImageView android:id="@+id/nf_fan_badge" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/wl_badge_off" />
+            <ImageView android:id="@+id/nf_fan_icon" android:layout_width="19dp" android:layout_height="19dp" android:layout_gravity="center" android:src="@drawable/wl_fan" />
+        </FrameLayout>
+        <TextView android:id="@+id/nf_fan_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1" android:text="Fan" android:textColor="@color/w_fg" android:textSize="11.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/nf_fan_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="Off" android:textColor="@color/w_fg_muted" android:textSize="10.5sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/nf_time" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="6dp" android:background="@drawable/wl_round" android:orientation="vertical" android:gravity="center" android:padding="4dp">
+        <LinearLayout android:id="@+id/nf_time_mid" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+            <TextView android:id="@+id/nf_time_len" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="1h" android:textColor="@color/w_fg" android:textSize="19sp" android:textStyle="bold" />
+            <Chronometer android:id="@+id/nf_time_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/w_fg" android:textSize="15sp" android:textStyle="bold" android:visibility="gone" />
+            <TextView android:id="@+id/nf_time_cap" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="timer" android:textColor="@color/w_fg_muted" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="28dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/nf_time_minus" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="2dp" android:background="@drawable/wl_tile" android:gravity="center">
+                <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/wl_minus" android:tint="@color/w_fg" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/nf_time_plus" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:background="@drawable/wl_tile" android:gravity="center">
+                <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/wl_plus" android:tint="@color/w_fg" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

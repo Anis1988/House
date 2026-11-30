@@ -131,6 +131,23 @@ final class Widgets {
                     redraw(ctx, PriorityWidget.class);
                     return;
                 }
+                case "ntimer":
+                case "fan": {
+                    // Heat / Cool / fan on or off, or the timer's + and −.
+                    String msg;
+                    try {
+                        msg = NestTimer.tap(ctx, "fan".equals(op), arg);
+                    } catch (Exception e) {
+                        msg = "Nest: " + (e.getMessage() == null ? "didn't answer" : e.getMessage());
+                    }
+                    if (msg != null) {
+                        String toast = msg;
+                        new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                            android.widget.Toast.makeText(ctx, toast, android.widget.Toast.LENGTH_SHORT).show());
+                    }
+                    redrawNest(ctx);
+                    return;
+                }
                 case "nest":
                     // Warmer / cooler, or refresh. The Nest widget is redrawn by NestWatch.
                     try {
@@ -172,7 +189,7 @@ final class Widgets {
 
     /** Redraws the Wi-Fi widget (after a speed test, internet check or who's-home change). */
     static void redrawWifi(Context ctx) { redraw(ctx, WifiWidget.class); }
-    static void redrawNest(Context ctx) { redraw(ctx, NestWidget.class); }
+    static void redrawNest(Context ctx) { redraw(ctx, NestWidget.class); redraw(ctx, NestTimerWidget.class); redraw(ctx, FanWidget.class); }
     static void redrawDoorbell(Context ctx) { redraw(ctx, DoorbellWidget.class); }
     static void redrawPrio(Context ctx) { redraw(ctx, PriorityWidget.class); }
 
@@ -192,6 +209,8 @@ final class Widgets {
         else if (cls == BrightWidget.class) v = bright(ctx);
         else if (cls == WifiWidget.class) v = wifi(ctx, h);
         else if (cls == NestWidget.class) v = nest(ctx, h);
+        else if (cls == NestTimerWidget.class) v = nestTimer(ctx);
+        else if (cls == FanWidget.class) v = fanWidget(ctx);
         else if (cls == PcWidget.class) v = pcWidget(ctx);
         else if (cls == PriorityWidget.class) v = prio(ctx, id);
         else if (cls == DoorbellWidget.class) v = doorbell(ctx, w, h);
@@ -213,6 +232,8 @@ final class Widgets {
             case "away": return away(ctx);
             case "wifi": return wifi(ctx, h);
             case "nest": return nest(ctx, h);
+            case "ntimer": return nestTimer(ctx);
+            case "fan": return fanWidget(ctx);
             case "pc": return pcWidget(ctx);
             case "prio": return prio(ctx, -1);
             case "doorbell": return doorbell(ctx, w, h);
@@ -322,6 +343,79 @@ final class Widgets {
         v.setOnClickPendingIntent(R.id.wn_down, tap(ctx, "nest", "down"));
         v.setOnClickPendingIntent(R.id.wn_mid, tap(ctx, "nest", "refresh"));
         v.setOnClickPendingIntent(R.id.wn_head, open(ctx));
+        return v;
+    }
+
+    /** Nest Heat / Cool (1x3): each lit while on; the timer square counts down while a timer runs. */
+    private static RemoteViews nestTimer(Context ctx) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_nest_timer);
+        JSONObject s = NestWatch.state(ctx), t = NestTimer.timer(ctx);
+        modeCell(v, s, "HEAT", R.id.nt_heat_badge, R.id.nt_heat_state, R.drawable.wl_badge_coral);
+        modeCell(v, s, "COOL", R.id.nt_cool_badge, R.id.nt_cool_state, R.drawable.wl_badge_blue);
+        timeCell(v, R.id.nt_time_len, R.id.nt_time_left, R.id.nt_time_cap, t != null, t == null ? 0 : t.optLong("at"), NestTimer.minutes(ctx));
+        if (HouseActions.creds(ctx).optString("nestRefresh").isEmpty()) {
+            v.setTextViewText(R.id.nt_heat_state, "Set up Nest");
+            v.setOnClickPendingIntent(R.id.nt_root, open(ctx));
+            return v;
+        }
+        v.setOnClickPendingIntent(R.id.nt_heat, tap(ctx, "ntimer", "HEAT"));
+        v.setOnClickPendingIntent(R.id.nt_cool, tap(ctx, "ntimer", "COOL"));
+        v.setOnClickPendingIntent(R.id.nt_time_minus, tap(ctx, "ntimer", "minus"));
+        v.setOnClickPendingIntent(R.id.nt_time_plus, tap(ctx, "ntimer", "plus"));
+        v.setOnClickPendingIntent(R.id.nt_time_mid, tap(ctx, "ntimer", "refresh"));
+        return v;
+    }
+
+    /** Heat or Cool square: "On · 21°", "Off", "Eco", or "Not here" when the system can't. */
+    private static void modeCell(RemoteViews v, JSONObject s, String mode, int badge, int state, int onBadge) {
+        boolean known = s.has("mode"), on = known && NestTimer.isOn(s, mode);
+        v.setImageViewResource(badge, on ? onBadge : R.drawable.wl_badge_off);
+        String text;
+        if (!known) text = "Tap to load";
+        else if (!NestTimer.available(s, mode)) text = "Not here";
+        else if (on) {
+            String key = "COOL".equals(mode) ? "cool" : "heat";
+            text = "On" + (s.has(key) ? " · " + NestText.temp(s, s.optDouble(key)) : "");
+        } else if (NestTimer.eco(s) && (mode.equals(s.optString("mode")) || "HEATCOOL".equals(s.optString("mode")))) text = "Eco";
+        else text = "Off";
+        v.setTextViewText(state, text);
+    }
+
+    /** The timer square: the chosen time, or the time left counting down while it runs. */
+    private static void timeCell(RemoteViews v, int len, int left, int cap, boolean running, long until, int chosen) {
+        long now = System.currentTimeMillis();
+        boolean counting = running && until > now;
+        v.setViewVisibility(len, counting ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(left, counting ? View.VISIBLE : View.GONE);
+        if (counting) {
+            v.setChronometer(left, android.os.SystemClock.elapsedRealtime() + (until - now), null, true);
+            v.setChronometerCountDown(left, true);
+            v.setTextViewText(cap, "left");
+        } else {
+            v.setChronometer(left, android.os.SystemClock.elapsedRealtime(), null, false);
+            boolean noEnd = running && until == 0;
+            v.setTextViewText(len, noEnd ? "∞" : NestTimer.shortLabel(chosen));
+            v.setTextViewText(cap, noEnd ? "no end" : chosen > 0 ? "timer" : "no timer");
+        }
+    }
+
+    /** Nest fan (1x2): lit while it runs; the timer square counts down. */
+    private static RemoteViews fanWidget(Context ctx) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_fan);
+        JSONObject s = NestWatch.state(ctx);
+        boolean on = NestTimer.fanOn(s);
+        v.setImageViewResource(R.id.nf_fan_badge, on ? R.drawable.wl_badge_teal : R.drawable.wl_badge_off);
+        v.setTextViewText(R.id.nf_fan_state, s.has("hasFan") && !s.optBoolean("hasFan") ? "No fan wire" : on ? "On" : "Off");
+        timeCell(v, R.id.nf_time_len, R.id.nf_time_left, R.id.nf_time_cap, on, s.optLong("fanUntil"), NestTimer.fanMinutes(ctx));
+        if (HouseActions.creds(ctx).optString("nestRefresh").isEmpty()) {
+            v.setTextViewText(R.id.nf_fan_state, "Set up Nest");
+            v.setOnClickPendingIntent(R.id.nf_root, open(ctx));
+            return v;
+        }
+        v.setOnClickPendingIntent(R.id.nf_fan, tap(ctx, "fan", "toggle"));
+        v.setOnClickPendingIntent(R.id.nf_time_minus, tap(ctx, "fan", "minus"));
+        v.setOnClickPendingIntent(R.id.nf_time_plus, tap(ctx, "fan", "plus"));
+        v.setOnClickPendingIntent(R.id.nf_time_mid, tap(ctx, "fan", "refresh"));
         return v;
     }
 

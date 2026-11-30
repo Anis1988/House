@@ -773,6 +773,35 @@ public class NetPlugin extends Plugin {
         });
     }
 
+    /**
+     * Nest timers: { op: "status" | "start" | "stop" | "fan" | "minutes", mode, minutes, refresh, fan } →
+     * status (see NestTimer.status). "minutes" saves the chosen time ({ minutes, fan: true for the fan's }).
+     */
+    @PluginMethod
+    public void nestTimer(PluginCall call) {
+        pool.execute(() -> {
+            try {
+                android.content.Context ctx = getContext();
+                String op = call.getString("op", "status");
+                int minutes = call.getInt("minutes", 0);
+                switch (op) {
+                    case "start": NestTimer.start(ctx, call.getString("mode", "HEAT"), minutes); break;
+                    case "stop": NestTimer.stop(ctx); break;
+                    case "fan": NestTimer.fan(ctx, minutes); break;
+                    case "minutes":
+                        ctx.getSharedPreferences(Lifx.PREFS, android.content.Context.MODE_PRIVATE).edit()
+                            .putInt(call.getBoolean("fan", false) ? "nestFanMin" : "nestTimerMin", minutes).apply();
+                        break;
+                    default: break;
+                }
+                if (!"status".equals(op)) Widgets.redrawNest(ctx);
+                call.resolve(new JSObject(NestTimer.status(ctx, "status".equals(op) && call.getBoolean("refresh", false)).toString()));
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Nest didn't answer" : e.getMessage());
+            }
+        });
+    }
+
     /** Nest warmer (+1) or cooler (-1), or Eco on/off: { dir } or { eco } → state */
     @PluginMethod
     public void nestQuick(PluginCall call) {

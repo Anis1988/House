@@ -285,8 +285,15 @@ final class NestWatch {
             JSONObject t = traits.optJSONObject("sdm.devices.traits.Temperature"), h = traits.optJSONObject("sdm.devices.traits.Humidity"),
                 mode = traits.optJSONObject("sdm.devices.traits.ThermostatMode"), eco = traits.optJSONObject("sdm.devices.traits.ThermostatEco"),
                 sp = traits.optJSONObject("sdm.devices.traits.ThermostatTemperatureSetpoint"), set = traits.optJSONObject("sdm.devices.traits.Settings"),
-                hvac = traits.optJSONObject("sdm.devices.traits.ThermostatHvac");
+                hvac = traits.optJSONObject("sdm.devices.traits.ThermostatHvac"), fan = traits.optJSONObject("sdm.devices.traits.Fan");
             JSONObject s = new JSONObject().put("at", System.currentTimeMillis()).put("name", name);
+            if (mode != null && mode.optJSONArray("availableModes") != null) s.put("modes", mode.optJSONArray("availableModes"));
+            // The fan: only there when the heating/cooling system has a fan wire. Nest ends its timer by itself.
+            s.put("hasFan", fan != null);
+            if (fan != null) {
+                long until = "ON".equals(fan.optString("timerMode")) ? parseTime(fan.optString("timerTimeout")) : 0;
+                s.put("fanUntil", until > System.currentTimeMillis() ? until : 0);
+            }
             if (t != null && t.has("ambientTemperatureCelsius")) s.put("temp", t.optDouble("ambientTemperatureCelsius"));
             if (h != null && h.has("ambientHumidityPercent")) s.put("hum", h.optDouble("ambientHumidityPercent"));
             if (mode != null) s.put("mode", mode.optString("mode"));
@@ -345,6 +352,16 @@ final class NestWatch {
         post(SDM + s.optString("name") + ":executeCommand", token(ctx), cmd("ThermostatEco.SetMode", new JSONObject().put("mode", on ? "MANUAL_ECO" : "OFF")));
         prefs(ctx).edit().putString("nestState", s.put("eco", on ? "MANUAL_ECO" : "OFF").toString()).apply();
         Widgets.redrawNest(ctx);
+    }
+
+    /** One command to a Nest device, e.g. "ThermostatMode.SetMode". Blocking. */
+    static void command(Context ctx, String device, String c, JSONObject params) throws Exception {
+        post(SDM + device + ":executeCommand", token(ctx), cmd(c, params));
+    }
+
+    /** Keeps what a command just changed, until the next reading. */
+    static void putState(Context ctx, JSONObject s) {
+        prefs(ctx).edit().putString("nestState", s.toString()).apply();
     }
 
     private static JSONObject cmd(String c, JSONObject params) throws JSONException {

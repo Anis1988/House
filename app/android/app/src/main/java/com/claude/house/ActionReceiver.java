@@ -39,6 +39,18 @@ public class ActionReceiver extends BroadcastReceiver {
             }).start();
             return;
         }
+        if (NestTimer.ACTION.equals(intent.getAction())) {
+            PendingResult result = goAsync();
+            worker.execute(() -> {
+                try {
+                    NestTimer.fire(app);
+                } catch (Exception ignored) {
+                } finally {
+                    result.finish();
+                }
+            });
+            return;
+        }
         if (NestWatch.ACTION_TICK.equals(intent.getAction()) || NestWatch.ACTION_RING.equals(intent.getAction())) {
             boolean ring = NestWatch.ACTION_RING.equals(intent.getAction());
             PendingResult result = goAsync();

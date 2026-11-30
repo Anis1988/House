@@ -73,6 +73,14 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_nest_info" />
         </receiver>
+        <receiver android:name=".NestTimerWidget" android:exported="true" android:label="Nest Heat / Cool">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_ntimer_info" />
+        </receiver>
+        <receiver android:name=".FanWidget" android:exported="true" android:label="Nest fan">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_fan_info" />
+        </receiver>
         <receiver android:name=".DoorbellWidget" android:exported="true" android:label="Doorbell">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_door_info" />

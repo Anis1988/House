@@ -20,6 +20,7 @@ public class BootReceiver extends BroadcastReceiver {
         WifiWatch.schedule(ctx);
         Presence.register(ctx);
         NestWatch.schedule(ctx);
+        NestTimer.schedule(ctx);
         WifiLog.schedule(ctx);
         VacationMode.schedule(ctx);
     }

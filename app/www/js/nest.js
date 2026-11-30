@@ -55,6 +55,7 @@
     busy = false;
     $("nestRefresh").classList.remove("spin");
     paint();
+    if (thermostats().length) loadTimer();
   }
 
   // The screen changes at once (callers update the device first); Google is told in the background,
@@ -115,6 +116,7 @@
         <div class="seg3" style="--n:${modes.length}">${modes.map((m) => `<button data-mode="${m}" class="${m === mode ? "on" : ""}">${label[m] || m}</button>`).join("")}</div>
       </div>
       <button class="away-btn glass${eco ? " on" : ""}" data-away>${svg(eco ? "home" : "leaf")}<span><b>${eco ? "I'm home" : "I'm away"}</b><small>${eco ? "Away now: Eco is saving energy. Tap to go back to normal." : "Puts the thermostat in Eco while you're out."}</small></span></button>
+      <div id="nestTimer"></div>
       <div class="stats">
         <div class="stat glass"><b>${shown(now)}°</b><span>Inside</span></div>
         <div class="stat glass"><b>${hum != null ? Math.round(hum) + "%" : "—"}</b><span>Humidity</span></div>
@@ -146,6 +148,83 @@
     };
     box.querySelector("[data-eco]").onclick = () => toggleEco("Eco on", "Eco off");
     box.querySelector("[data-away]").onclick = () => toggleEco("Away: Eco on", "Welcome home: Eco off");
+    paintTimer();
+  }
+
+  /* Timer: Heat or Cool for a while, then back to how it was; and the fan for a while.
+     The phone's native side keeps the timer (it ends with the app closed), shared with the widgets. */
+  let nt = null, ntMode = "HEAT";
+  const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const mins = (m) => (m <= 0 ? "No end" : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
+  const doing = (mode) => (mode === "COOL" ? "Cooling" : "Heating");
+  async function loadTimer() {
+    try { nt = await Net.nestTimer({ op: "status" }); } catch { nt = null; }
+    paintTimer();
+  }
+  // After a timer command: show the new mode at once, read the real state back a little later.
+  async function timerCmd(btn, args, ok) {
+    if (btn) btn.disabled = true;
+    try {
+      nt = await Net.nestTimer(args);
+      const t = thermostats()[0];
+      if (t && nt.mode) { setTrait(t, "ThermostatMode", { mode: nt.mode }); setTrait(t, "ThermostatEco", { mode: nt.eco || "OFF" }); }
+      if (t && args.op === "fan") setTrait(t, "Fan", { timerMode: args.minutes ? "ON" : "OFF", timerTimeout: args.minutes ? new Date(Date.now() + args.minutes * 60e3).toISOString() : undefined });
+      if (ok) toast(ok);
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => load(), 4000);
+    } catch (e) { toast(e.message || "Nest didn't answer", true); }
+    if (btn) btn.disabled = false;
+    paintThermo();
+  }
+  function paintTimer() {
+    const box = $("nestTimer"), t = thermostats()[0];
+    if (!box || !t || !nt) { if (box) box.innerHTML = ""; return; }
+    const run = nt.timer;
+    if (run) ntMode = run.mode;
+    const modes = (trait(t, "ThermostatMode").availableModes || ["HEAT", "COOL"]).filter((m) => m === "HEAT" || m === "COOL");
+    if (!modes.includes(ntMode)) ntMode = modes[0] || "HEAT";
+    const hasFan = !!t.traits?.["sdm.devices.traits.Fan"];
+    const fan = trait(t, "Fan");
+    const fanUntil = fan.timerMode === "ON" && fan.timerTimeout ? Date.parse(fan.timerTimeout) : 0;
+    const fanOn = fanUntil > Date.now();
+    const go = nt.minutes > 0 ? `${ntMode === "COOL" ? "Cool" : "Heat"} for ${mins(nt.minutes).toLowerCase()}` : `Turn ${ntMode === "COOL" ? "cooling" : "heating"} on`;
+    box.innerHTML = `
+      <div class="card glass" style="margin-top:12px">
+        <div class="head-card"><div class="grow"><b>Timer</b><div class="status-line"><span class="dot ${run ? "on" : ""}"></span>${run ? `${doing(run.mode)} ${run.at ? `until ${clock(run.at)}` : "with no end"}` : "Heat or cool for a while, then off"}</div></div></div>
+        ${modes.length > 1 ? `<div class="mini-seg" style="margin-top:10px">${modes.map((m) => `<button data-ntm="${m}" class="${m === ntMode ? "on" : ""}">${m === "COOL" ? "Cool" : "Heat"}</button>`).join("")}</div>` : ""}
+        <div class="chips" style="margin-top:10px">${(nt.steps || []).map((m) => `<button data-ntmin="${m}" class="${m === nt.minutes ? "on" : ""}">${mins(m)}</button>`).join("")}</div>
+        <div class="list">${run ? `<button class="ghost center danger" id="ntStop">Stop now</button>` : `<button class="primary full" id="ntGo">${go}</button>`}</div>
+        <p class="note">When the time is up, the Nest goes back to how it was (usually off). ${run ? "Pick another time to change when it ends." : "The Heat / Cool widget works the same way."}</p>
+      </div>
+      ${hasFan ? `<div class="card glass" style="margin-top:12px">
+        <div class="head-card"><div class="grow"><b>Fan</b><div class="status-line"><span class="dot ${fanOn ? "on" : ""}"></span>${fanOn ? `On until ${clock(fanUntil)}` : "Off"}</div></div></div>
+        <div class="chips" style="margin-top:10px">${(nt.fanSteps || []).map((m) => `<button data-nfmin="${m}" class="${m === nt.fanMinutes ? "on" : ""}">${mins(m)}</button>`).join("")}</div>
+        <div class="list">${fanOn ? `<button class="ghost center" id="nfStop">Stop the fan</button>` : `<button class="primary full" id="nfGo">Fan for ${mins(nt.fanMinutes).toLowerCase()}</button>`}</div>
+        <p class="note">Nest stops the fan by itself when the time is up.</p></div>` : ""}`;
+    box.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      buzz(6);
+      if (b.dataset.ntm) { ntMode = b.dataset.ntm; paintTimer(); return; }
+      if (b.dataset.ntmin != null) {
+        const m = +b.dataset.ntmin;
+        nt.minutes = m;
+        if (run) timerCmd(null, { op: "start", mode: run.mode, minutes: m }, m ? `${doing(run.mode)} for ${mins(m)} from now` : `${doing(run.mode)} with no end`);
+        else { paintTimer(); Net.nestTimer({ op: "minutes", minutes: m }).catch(() => {}); }
+        return;
+      }
+      if (b.dataset.nfmin != null) {
+        const m = +b.dataset.nfmin;
+        nt.fanMinutes = m;
+        if (fanOn) timerCmd(null, { op: "fan", minutes: m }, `Fan on for ${mins(m)}`);
+        else { paintTimer(); Net.nestTimer({ op: "minutes", minutes: m, fan: true }).catch(() => {}); }
+        return;
+      }
+      if (b.id === "ntGo") timerCmd(b, { op: "start", mode: ntMode, minutes: nt.minutes }, nt.minutes ? `${doing(ntMode)} for ${mins(nt.minutes)}` : `${doing(ntMode)} on`);
+      else if (b.id === "ntStop") timerCmd(b, { op: "stop" }, "Timer stopped: back to how it was");
+      else if (b.id === "nfGo") timerCmd(b, { op: "fan", minutes: nt.fanMinutes }, `Fan on for ${mins(nt.fanMinutes)}`);
+      else if (b.id === "nfStop") timerCmd(b, { op: "fan", minutes: 0 }, "Fan off");
+    };
   }
   function paintDoor() {
     const box = $("nestDoor");
@@ -372,7 +451,7 @@
       <div class="label">Units</div>
       <div class="card glass"><div class="seg3" id="nestUnit" style="--n:2"><button data-unit="C">°C</button><button data-unit="F">°F</button></div></div>`,
     guide: [
-      ["thermo", "Thermostat", "The dial shows what it's set to and the temperature inside. − and + change it; the buttons below switch Heat, Cool, Heat·Cool or Off. Eco saves energy while you're away."],
+      ["thermo", "Thermostat", "The dial shows what it's set to and the temperature inside. − and + change it; the buttons below switch Heat, Cool, Heat·Cool or Off. Eco saves energy while you're away. Timer: Heat or Cool for a while, then back to how it was (usually off); Fan: the fan for a while. The Nest Heat / Cool and Nest fan widgets do the same from your home screen."],
       ["bell", "Doorbell", "Watch live from the Doorbell tab. With doorbell events set up (Settings), rings and people at the door send a notification."],
       ["bulb", "Doorbell lights", "Settings → Doorbell lights: after dark, a ring or a person at the door turns on the lights you pick for a few minutes."],
       ["key", "Setting up", "Nest only talks to Google's cloud, so you make your own Device Access project once (Settings walks you through it, $5 to Google). Your sign-in stays on this phone."],
