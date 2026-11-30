@@ -147,10 +147,16 @@ const Net = plugin("Net", {
     const m = { mode: "OFF", eco: "OFF", hasFan: true, fanUntil: 0, timer: null, minutes: 120, fanMinutes: 60, steps: [30, 60, 120, 180, 240, 360, 480, 0], fanSteps: [15, 30, 60, 120, 240, 480, 720] };
     return async (a) => {
       await sleep(200);
-      if (a.op === "start") { m.timer = { mode: a.mode, at: a.minutes ? Date.now() + a.minutes * 60e3 : 0 }; m.mode = a.mode; m.minutes = a.minutes; }
+      if (a.op === "start") { m.timer = { mode: a.mode, at: a.minutes ? Date.now() + a.minutes * 60e3 : 0, since: Date.now() }; m.mode = a.mode; m.minutes = a.minutes; }
       if (a.op === "stop") { m.timer = null; m.mode = "OFF"; }
       if (a.op === "fan") { m.fanUntil = a.minutes ? Date.now() + a.minutes * 60e3 : 0; if (a.minutes) m.fanMinutes = a.minutes; }
       if (a.op === "minutes") { if (a.fan) m.fanMinutes = a.minutes; else m.minutes = a.minutes; }
+      if (a.op === "sync" && a.device) {
+        const tr = a.device.traits || {}, mode = tr["sdm.devices.traits.ThermostatMode"]?.mode, eco = tr["sdm.devices.traits.ThermostatEco"]?.mode;
+        if (mode) m.mode = mode;
+        if (eco) m.eco = eco;
+        if (m.timer && Date.now() - m.timer.since > 120e3 && (eco === "MANUAL_ECO" || (mode !== m.timer.mode && mode !== "HEATCOOL"))) m.timer = null; // changed by hand: the timer is over
+      }
       return JSON.parse(JSON.stringify(m));
     };
   })(),

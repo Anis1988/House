@@ -83,8 +83,9 @@ final class NestWatch {
         am.cancel(tick);
         am.cancel(ring);
         if (!signedIn(ctx)) return;
-        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + AlarmManager.INTERVAL_FIFTEEN_MINUTES,
-            AlarmManager.INTERVAL_FIFTEEN_MINUTES, tick);
+        // With a Nest widget on the home screen: every 5 minutes, so changes made at the thermostat show soon.
+        long every = Widgets.nestWidgetsOn(ctx) ? 5 * 60_000L : AlarmManager.INTERVAL_FIFTEEN_MINUTES;
+        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + every, every, tick);
         if (ringWanted(ctx)) ringAt(ctx, System.currentTimeMillis() + RING_EVERY);
     }
 
@@ -148,6 +149,7 @@ final class NestWatch {
             JSONArray devices = list.optJSONArray("devices");
             JSONObject names = new JSONObject();
             JSONArray point = null;
+            boolean thermo = false;
             for (int i = 0; devices != null && i < devices.length(); i++) {
                 JSONObject d = devices.getJSONObject(i);
                 JSONObject traits = d.optJSONObject("traits");
@@ -157,7 +159,7 @@ final class NestWatch {
                     name = d.getJSONArray("parentRelations").getJSONObject(0).optString("displayName");
                 }
                 names.put(d.optString("name"), name);
-                if ("sdm.devices.types.THERMOSTAT".equals(d.optString("type")) && traits != null) saveState(ctx, d.optString("name"), traits);
+                if ("sdm.devices.types.THERMOSTAT".equals(d.optString("type")) && traits != null) { saveState(ctx, d.optString("name"), traits); thermo = true; }
                 if (point == null && "sdm.devices.types.THERMOSTAT".equals(d.optString("type")) && traits != null) {
                     JSONObject t = traits.optJSONObject("sdm.devices.traits.Temperature"), h = traits.optJSONObject("sdm.devices.traits.Humidity");
                     if (t != null && t.has("ambientTemperatureCelsius")) {
@@ -168,6 +170,7 @@ final class NestWatch {
                 }
             }
             prefs(ctx).edit().putString("nestNames", names.toString()).apply();
+            if (thermo) Widgets.redrawNest(ctx); // changes made at the thermostat show on the widgets
             if (point != null) {
                 addPoint(ctx, point);
                 humidityCheck(ctx, point);
@@ -235,6 +238,8 @@ final class NestWatch {
         }
         JSONArray acks = new JSONArray();
         long now = System.currentTimeMillis();
+        boolean thermo = false;
+        String thermoName = state(ctx).optString("name");
         for (int i = 0; i < msgs.length(); i++) {
             JSONObject m = msgs.getJSONObject(i);
             acks.put(m.optString("ackId"));
@@ -245,6 +250,8 @@ final class NestWatch {
             long at = parseTime(data.optString("timestamp"));
             if (at > 0 && now - at > 10 * 60_000L) continue;
             JSONObject update = data.optJSONObject("resourceUpdate");
+            // The thermostat changed (mode, fan, setpoint… also when set by hand): read it again below.
+            if (update != null && update.optJSONObject("traits") != null && (thermoName.isEmpty() || thermoName.equals(update.optString("name")))) thermo = true;
             JSONObject events = update == null ? null : update.optJSONObject("events");
             if (events == null) continue;
             String device = names.optString(update.optString("name"), "Doorbell");
@@ -266,6 +273,7 @@ final class NestWatch {
             }
         }
         if (acks.length() > 0) post("https://pubsub.googleapis.com/v1/" + sub + ":acknowledge", token, new JSONObject().put("ackIds", acks));
+        if (thermo) tick(ctx);
         return msgs.length();
     }
 
@@ -303,7 +311,16 @@ final class NestWatch {
             if (set != null) s.put("scale", set.optString("temperatureScale", "CELSIUS"));
             if (hvac != null) s.put("hvac", hvac.optString("status"));
             prefs(ctx).edit().putString("nestState", s.toString()).apply();
+            NestTimer.reconcile(ctx, s);
         } catch (JSONException ignored) {}
+    }
+
+    /** The app just read the thermostat (Nest screen): keep it for the widgets too. */
+    static void saveFromApp(Context ctx, JSONObject device) {
+        JSONObject traits = device.optJSONObject("traits");
+        if (traits == null || !"sdm.devices.types.THERMOSTAT".equals(device.optString("type"))) return;
+        saveState(ctx, device.optString("name"), traits);
+        Widgets.redrawNest(ctx);
     }
 
     /** Fresh state now (and redraw the Nest widgets). Blocking. */

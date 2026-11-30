@@ -125,7 +125,18 @@ final class NestTimer {
         JSONObject before = t != null && t.optJSONObject("before") != null ? t.optJSONObject("before")
             : new JSONObject().put("mode", s.optString("mode", "OFF")).put("eco", s.optString("eco", "OFF"));
         set(ctx, s, mode, false);
-        saveTimer(ctx, new JSONObject().put("mode", mode).put("at", minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0).put("before", before));
+        long now = System.currentTimeMillis();
+        saveTimer(ctx, new JSONObject().put("mode", mode).put("at", minutes > 0 ? now + minutes * 60_000L : 0).put("before", before).put("since", now));
+    }
+
+    /**
+     * After a fresh reading: if the mode was changed by hand while a timer runs (turned off, the other
+     * mode, or Eco), the timer is over. Readings in the first 2 minutes are skipped (they can lag).
+     */
+    static void reconcile(Context ctx, JSONObject s) {
+        JSONObject t = timer(ctx);
+        if (t == null || System.currentTimeMillis() - t.optLong("since") < 120_000 || !s.has("mode")) return;
+        if (!isOn(s, t.optString("mode"))) saveTimer(ctx, null);
     }
 
     /** Ends the timer now: back to how it was before it started. Blocking. */

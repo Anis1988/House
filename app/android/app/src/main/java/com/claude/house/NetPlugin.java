@@ -774,7 +774,7 @@ public class NetPlugin extends Plugin {
     }
 
     /**
-     * Nest timers: { op: "status" | "start" | "stop" | "fan" | "minutes", mode, minutes, refresh, fan } →
+     * Nest timers: { op: "status" | "sync" | "start" | "stop" | "fan" | "minutes", mode, minutes, refresh, fan, device } →
      * status (see NestTimer.status). "minutes" saves the chosen time ({ minutes, fan: true for the fan's }).
      */
     @PluginMethod
@@ -785,6 +785,12 @@ public class NetPlugin extends Plugin {
                 String op = call.getString("op", "status");
                 int minutes = call.getInt("minutes", 0);
                 switch (op) {
+                    case "sync": {
+                        // The app just read the thermostat: the widgets show the same (also changes made by hand).
+                        JSObject d = call.getObject("device");
+                        if (d != null) NestWatch.saveFromApp(ctx, new org.json.JSONObject(d.toString()));
+                        break;
+                    }
                     case "start": NestTimer.start(ctx, call.getString("mode", "HEAT"), minutes); break;
                     case "stop": NestTimer.stop(ctx); break;
                     case "fan": NestTimer.fan(ctx, minutes); break;
@@ -794,7 +800,7 @@ public class NetPlugin extends Plugin {
                         break;
                     default: break;
                 }
-                if (!"status".equals(op)) Widgets.redrawNest(ctx);
+                if (!"status".equals(op) && !"sync".equals(op)) Widgets.redrawNest(ctx);
                 call.resolve(new JSObject(NestTimer.status(ctx, "status".equals(op) && call.getBoolean("refresh", false)).toString()));
             } catch (Exception e) {
                 call.reject(e.getMessage() == null ? "Nest didn't answer" : e.getMessage());

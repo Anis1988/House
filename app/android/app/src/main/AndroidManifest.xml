@@ -91,6 +91,10 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_pc_info" />
         </receiver>
 
+        <receiver android:name=".PcOffWidget" android:exported="true" android:label="PC shut down">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_pcoff_info" />
+        </receiver>
         <receiver android:name=".PriorityWidget" android:exported="true" android:label="Wi-Fi priority">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/wl_prio_info" />

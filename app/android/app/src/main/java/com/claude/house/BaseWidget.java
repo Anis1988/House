@@ -16,4 +16,15 @@ abstract class BaseWidget extends AppWidgetProvider {
     public void onAppWidgetOptionsChanged(Context ctx, AppWidgetManager mgr, int id, Bundle options) {
         Widgets.draw(ctx, mgr, getClass(), id);
     }
+
+    // A Nest widget added or removed changes how often Nest is read.
+    @Override
+    public void onEnabled(Context ctx) {
+        NestWatch.schedule(ctx);
+    }
+
+    @Override
+    public void onDisabled(Context ctx) {
+        NestWatch.schedule(ctx);
+    }
 }

@@ -110,7 +110,22 @@ final class Widgets {
                             android.widget.Toast.makeText(ctx, why, android.widget.Toast.LENGTH_SHORT).show());
                     }
                     redraw(ctx, PcWidget.class);
+                    redraw(ctx, PcOffWidget.class);
                     return;
+                case "pcoff": {
+                    String msg;
+                    try {
+                        msg = pcOff(ctx);
+                    } catch (Exception e) {
+                        msg = e.getMessage() == null ? "The PC didn't answer" : e.getMessage();
+                    }
+                    String toast = msg;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                        android.widget.Toast.makeText(ctx, toast, android.widget.Toast.LENGTH_LONG).show());
+                    redraw(ctx, PcOffWidget.class);
+                    redraw(ctx, PcWidget.class);
+                    return;
+                }
                 case "prio": {
                     // Priority on for the chosen time, or off if it's on.
                     JSONObject cfg = prioCfg(ctx, Integer.parseInt(arg));
@@ -190,6 +205,15 @@ final class Widgets {
     /** Redraws the Wi-Fi widget (after a speed test, internet check or who's-home change). */
     static void redrawWifi(Context ctx) { redraw(ctx, WifiWidget.class); }
     static void redrawNest(Context ctx) { redraw(ctx, NestWidget.class); redraw(ctx, NestTimerWidget.class); redraw(ctx, FanWidget.class); }
+
+    /** Is any Nest widget (thermostat, Heat / Cool, fan) on the home screen? Then Nest is read more often. */
+    static boolean nestWidgetsOn(Context ctx) {
+        AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+        for (Class<?> cls : new Class<?>[] {NestWidget.class, NestTimerWidget.class, FanWidget.class}) {
+            if (mgr.getAppWidgetIds(new ComponentName(ctx, cls)).length > 0) return true;
+        }
+        return false;
+    }
     static void redrawDoorbell(Context ctx) { redraw(ctx, DoorbellWidget.class); }
     static void redrawPrio(Context ctx) { redraw(ctx, PriorityWidget.class); }
 
@@ -212,6 +236,7 @@ final class Widgets {
         else if (cls == NestTimerWidget.class) v = nestTimer(ctx);
         else if (cls == FanWidget.class) v = fanWidget(ctx);
         else if (cls == PcWidget.class) v = pcWidget(ctx);
+        else if (cls == PcOffWidget.class) v = pcOffWidget(ctx);
         else if (cls == PriorityWidget.class) v = prio(ctx, id);
         else if (cls == DoorbellWidget.class) v = doorbell(ctx, w, h);
         else v = away(ctx);
@@ -235,6 +260,7 @@ final class Widgets {
             case "ntimer": return nestTimer(ctx);
             case "fan": return fanWidget(ctx);
             case "pc": return pcWidget(ctx);
+            case "pcoff": return pcOffWidget(ctx);
             case "prio": return prio(ctx, -1);
             case "doorbell": return doorbell(ctx, w, h);
             default: return toggle(ctx);
@@ -313,6 +339,64 @@ final class Widgets {
         if (System.currentTimeMillis() - s.optLong("at") > 5 * 60_000L) {
             Context app = ctx.getApplicationContext();
             ActionReceiver.worker.execute(() -> { PcLink.refresh(app); redraw(app, PcWidget.class); });
+        }
+        return v;
+    }
+
+    // ---- PC shut down (1x1) ----
+
+    /** Windows waits 10 seconds after "shutdown"; a second tap a little before that cancels it. */
+    private static final long PC_UNDO_MS = 9_500;
+
+    private static long pcOffAt(Context ctx) {
+        return ctx.getSharedPreferences(Lifx.PREFS, Context.MODE_PRIVATE).getLong("pcOffAt", 0);
+    }
+
+    /** Shut down, or undo a shutdown started moments ago. Returns what happened. Blocking. */
+    private static String pcOff(Context ctx) throws Exception {
+        JSONObject pc = PcLink.pc(ctx);
+        if (pc == null) throw new Exception("Pair your PC in the app first");
+        String name = pc.optString("name", "PC");
+        android.content.SharedPreferences p = ctx.getSharedPreferences(Lifx.PREFS, Context.MODE_PRIVATE);
+        if (System.currentTimeMillis() - pcOffAt(ctx) < PC_UNDO_MS) {
+            p.edit().remove("pcOffAt").apply();
+            PcLink.cmd(ctx, "cancel");
+            PcLink.refresh(ctx);
+            return "Cancelled: " + name + " stays on";
+        }
+        JSONObject s = PcLink.state(ctx);
+        if (!s.optBoolean("online") || System.currentTimeMillis() - s.optLong("at") > 60_000) s = PcLink.refresh(ctx);
+        if (!s.optBoolean("online")) return name + " is already off";
+        PcLink.cmd(ctx, "shutdown");
+        p.edit().putLong("pcOffAt", System.currentTimeMillis()).apply();
+        // Back to the plain button when the undo time is over.
+        Context app = ctx.getApplicationContext();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
+            ActionReceiver.worker.execute(() -> redraw(app, PcOffWidget.class)), PC_UNDO_MS + 500);
+        return name + " shuts down in 10 seconds. Tap again to undo.";
+    }
+
+    /** PC shut down (1x1): green while the PC is on; "Tap to undo" for the 10 seconds after a tap. */
+    private static RemoteViews pcOffWidget(Context ctx) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_one);
+        v.setImageViewResource(R.id.wl_icon, R.drawable.wl_power);
+        JSONObject pc = PcLink.pc(ctx), s = PcLink.state(ctx);
+        if (pc == null) {
+            v.setTextViewText(R.id.wl_name, "PC");
+            v.setTextViewText(R.id.wl_state, "Pair in the app");
+            v.setImageViewResource(R.id.wl_badge, R.drawable.wl_badge_off);
+            v.setOnClickPendingIntent(R.id.wl_root, open(ctx));
+            return v;
+        }
+        long now = System.currentTimeMillis();
+        boolean pending = now - pcOffAt(ctx) < PC_UNDO_MS, on = s.optBoolean("online");
+        v.setTextViewText(R.id.wl_name, pc.optString("name", "PC"));
+        v.setTextViewText(R.id.wl_state, pending ? "Tap to undo" : on ? "Shut down" : "Off");
+        v.setImageViewResource(R.id.wl_badge, pending ? R.drawable.wl_badge_amber : on ? R.drawable.wl_badge_green : R.drawable.wl_badge_off);
+        v.setOnClickPendingIntent(R.id.wl_root, tap(ctx, "pcoff", "tap"));
+        if (!pending && now - s.optLong("at") > 5 * 60_000L) {
+            Context app = ctx.getApplicationContext();
+            ActionReceiver.worker.execute(() -> { PcLink.refresh(app); redraw(app, PcOffWidget.class); redraw(app, PcWidget.class); });
         }
         return v;
     }

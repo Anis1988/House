@@ -157,8 +157,11 @@
   const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const mins = (m) => (m <= 0 ? "No end" : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
   const doing = (mode) => (mode === "COOL" ? "Cooling" : "Heating");
+  // Also hands the fresh reading to the widgets (they then show changes made at the thermostat), and a
+  // timer whose mode was changed by hand ends.
   async function loadTimer() {
-    try { nt = await Net.nestTimer({ op: "status" }); } catch { nt = null; }
+    const t = thermostats()[0];
+    try { nt = await Net.nestTimer(t ? { op: "sync", device: t } : { op: "status" }); } catch { nt = null; }
     paintTimer();
   }
   // After a timer command: show the new mode at once, read the real state back a little later.
@@ -507,6 +510,17 @@
     onShow(tab) {
       if (tab !== "settings") load(); else { paint(); paintAlerts(); }
       if (tab === "thermo" && tok?.refresh) Net.nestTick().then((w) => { history = w.history || []; paintHistory(); }).catch(() => {});
+      if (tab === "thermo") autoReload();
     },
   });
+
+  // While the thermostat screen is open, read it again every minute, and when the app comes back to
+  // the front: changes made at the thermostat itself show up here (and on the widgets).
+  let autoTimer = 0;
+  const onThermo = () => House.current === "nest" && House.tab === "thermo" && !document.hidden;
+  function autoReload() {
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => { if (onThermo()) { load(); autoReload(); } }, 60000);
+  }
+  document.addEventListener("visibilitychange", () => { if (onThermo()) { load(); autoReload(); } });
 })();

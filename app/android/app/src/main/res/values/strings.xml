@@ -17,5 +17,6 @@
     <string name="wl_desc_pc">Your PC: on or off, sleep, lock, shut down, turn on</string>
     <string name="wl_desc_ntimer">Nest Heat and Cool: each on or off, with a timer on the side</string>
     <string name="wl_desc_fan">Nest fan: on or off, with a timer on the side</string>
+    <string name="wl_desc_pcoff">Shut down your PC with one tap (tap again within 10 seconds to undo)</string>
     <string name="wl_desc_prio">One device: each tap gives it Wi-Fi priority, or ends it</string>
 </resources>
