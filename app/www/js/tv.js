@@ -83,7 +83,9 @@ const LG = (() => {
     _onClosed(id) {
       if (id === "lg-pointer") { this._pointerOpen = false; return; }
       if (id !== "lg") return;
+      // A prompt left on the TV dies with the socket; a stale flag would block the "off" check.
       this.ready = false;
+      this.pairing = false;
       this._pointerOpen = false;
       this.onChange();
       this._later(3000);
