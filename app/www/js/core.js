@@ -285,6 +285,7 @@ const House = {
     ind.style.opacity = i < 0 ? 0 : 1;
     if (i >= 0) ind.style.transform = `translateX(${i * 100}%)`;
     $("guideBtn").classList.toggle("on", tabId === "guide");
+    if (tabId === "settings") this._paintKeys();
     this.page(s.id, tabId)?.scrollTo(0, 0);
     s.onShow?.(tabId);
   },
@@ -328,6 +329,8 @@ const House = {
       <div class="card glass">
         ${this.sides.map((d) => `<div class="set-row">${svg(d.icon)}<div class="set-text"><b>${esc(d.name)}</b><span>${esc(d.blurb || "")}</span></div><button class="tgl" data-side-toggle="${d.id}" aria-label="Show ${esc(d.name)}"><i></i></button></div>`).join("")}
       </div>
+      <div class="label">🗝️ Keys</div>
+      <div class="card glass" data-keys></div>
       <div class="label">App</div>
       <div class="card glass">
         <div class="set-row"><div class="set-text"><b>House</b><span class="ver-text">Version —</span></div><button class="ghost center auto check-upd">Check for updates</button></div>
@@ -356,6 +359,29 @@ const House = {
   _paintToggles() {
     const h = this.hidden();
     document.querySelectorAll("[data-side-toggle]").forEach((b) => b.classList.toggle("on", !h.includes(b.dataset.sideToggle)));
+  },
+
+  /* 🗝️ Keys: every login/key the app keeps on this phone, as Set up / Missing (never the value). */
+  keys: [
+    { side: "lights", name: "LIFX cloud token", why: "Optional. Lights and arrive/leave scenes also work when you're away from home.", where: "Lights → Settings", url: "https://cloud.lifx.com/settings", has: () => !!store.get("lifx.token") },
+    { side: "tv", name: "LG TV pairing key", why: "Lets House control the TV. Made when you choose Accept on the TV.", where: "LG TV → Settings → Find my TV", has: () => !!store.get("lg.key") },
+    { side: "screen", name: "Samsung screen token", why: "Lets House control the screen. Made when you choose Allow on the screen.", where: "Screen → Settings", has: () => !!store.get("ss.token") },
+    { side: "nest", name: "Google Device Access + OAuth client", why: "Project ID, client ID and secret for the Nest thermostat and doorbell ($5 once to Google).", where: "Nest → Settings", url: "https://console.nest.google.com/device-access", has: () => { const c = store.json("nest.cfg", {}); return !!(c.project && c.clientId && c.secret); } },
+    { side: "nest", name: "Nest sign-in", why: "Your Google sign-in for the Nest devices.", where: "Nest → Settings → Sign in", has: () => !!store.json("nest.tok", null)?.refresh },
+    { side: "nest", name: "Pub/Sub subscription", why: "Optional. Doorbell ring, person and motion alerts.", where: "Nest → Settings", url: "https://console.cloud.google.com/cloudpubsub/topic/list", has: () => !!store.get("nest.sub") },
+    { side: "cams", name: "Wyze API key", why: "Key ID and API key for the Wyze cameras (free).", where: "Cameras → Settings", url: "https://developer-api-console.wyze.com/", has: () => { const k = store.json("wyze.keys", {}); return !!(k.keyId && k.apiKey); } },
+    { side: "cams", name: "Wyze sign-in", why: "Your Wyze email and password (kept as a login token).", where: "Cameras → Settings", has: () => !!store.json("wyze.acct", null) },
+    { side: "wifi", name: "ASUS router sign-in", why: "Optional. Full device list, pause, guest Wi-Fi and router tools.", where: "Wi-Fi → Settings (your router's admin login)", has: () => !!store.json("wifi.router", {}).pass },
+    { side: "wifi", name: "PC pairing", why: "Optional. Lets House control your Windows PC (pc-helper).", where: "Wi-Fi → PC → Find PCs → Pair", has: () => store.json("pc.list", []).some((p) => p.key) },
+  ],
+  _paintKeys() {
+    const h = this.hidden();
+    const html = this.keys.filter((k) => !h.includes(k.side)).map((k) => {
+      const on = k.has();
+      const where = k.url ? `${esc(k.where)} · <a class="link" data-open href="${k.url}">get it</a>` : esc(k.where);
+      return `<div class="set-row"><div class="set-text"><b>${esc(k.name)}</b><span>${esc(k.why)}</span><span>${where}</span></div><span class="key-st${on ? " on" : ""}">${on ? "✓ Set up" : "○ Missing"}</span></div>`;
+    }).join("");
+    document.querySelectorAll("[data-keys]").forEach((el) => (el.innerHTML = html + `<p class="note">Kept only on this phone. Values are never shown here.</p>`));
   },
 
   /* Theme */
