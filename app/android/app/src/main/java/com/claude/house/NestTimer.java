@@ -174,7 +174,15 @@ final class NestTimer {
         JSONObject s = fresh(ctx);
         if (!s.optBoolean("hasFan")) throw new Exception("This Nest has no fan control (it needs a fan wire)");
         JSONObject p = minutes > 0 ? new JSONObject().put("timerMode", "ON").put("duration", (minutes * 60) + "s") : new JSONObject().put("timerMode", "OFF");
-        NestWatch.command(ctx, s.optString("name"), "Fan.SetTimer", p);
+        try {
+            NestWatch.command(ctx, s.optString("name"), "Fan.SetTimer", p);
+        } catch (Exception e) {
+            String msg = String.valueOf(e.getMessage());
+            if (!msg.contains("not allowed in current thermostat mode")) throw e;
+            String why = eco(s) ? "in Eco" : "OFF".equals(s.optString("mode")) ? "Off" : "in this mode";
+            throw new Exception("The Nest won't let apps " + (minutes > 0 ? "start" : "change") + " the fan while it's " + why
+                    + ". Turn on Heat or Cool first (it can stay set so it doesn't run), or use the fan button on the thermostat.");
+        }
         s.put("fanUntil", minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0);
         NestWatch.putState(ctx, s);
         schedule(ctx);
